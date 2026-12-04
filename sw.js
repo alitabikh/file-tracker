@@ -1,5 +1,5 @@
 // يخلّي التطبيق يفتح بلا إنترنت
-const CACHE = 'ft-v1';
+const CACHE = 'ft-v2';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -17,7 +17,8 @@ self.addEventListener('fetch', (e) => {
   // ملفات التطبيق: من الشبكة أولاً (لتوصل التحديثات)، وإذا ما في نت من النسخة المحفوظة
   if (url.origin === self.location.origin) {
     e.respondWith(
-      fetch(req).then((res) => {
+      // no-cache: كل مرة منتأكد من السيرفر إذا في نسخة أحدث (بلا ما نستنّى 10 دقايق)
+      fetch(req, { cache: 'no-cache' }).then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(req, copy));
         return res;
