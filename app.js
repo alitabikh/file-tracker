@@ -139,7 +139,7 @@ class FirebaseBackend {
   }
   async start(onChange) {
     const { onSnapshot, getDoc, setDoc } = this.F;
-    const snap = await getDoc(this.userRef()).catch(() => null);
+    const snap = await getDoc(this.userRef()).catch((e) => { if (e.code === 'permission-denied') throw e; return null; });
     // منعمل البيانات الافتراضية بس إذا السيرفر أكّد إنو الحساب جديد (مش من نسخة الجهاز وبلا نت)
     if (snap && !snap.exists() && !snap.metadata.fromCache) {
       // أول دخول: منعمل الإعدادات والطالبات الافتراضيين
@@ -635,6 +635,7 @@ document.addEventListener('click', async (e) => {
     }
     case 'save-note-modal': saveNote(d.sid, d.f, $('#modal-note').value); $('#modal-root').innerHTML = ''; render(); break;
     case 'signout': if (confirm('تسجيل الخروج؟')) backend.signOut(); break;
+    case 'switch-account': backend.signOut(); break;
     case 'signin': backend.signIn().catch((err) => toast('ما زبط الدخول: ' + (err.code || err.message))); break;
     case 'add-item': {
       const input = $(`#new-item-${d.f}-${d.s}`); const name = input.value.trim(); if (!name) return;
@@ -733,7 +734,12 @@ async function boot() {
       S.user = user;
       if (!user) { S.ready = false; loginScreen(); return; }
       $('#app').innerHTML = '<div class="loading">عم نجيب معلوماتك…</div>';
-      await backend.start(onChange).catch((e) => { console.error(e); loginScreen('صار خطأ: ' + (e.code || e.message)); });
+      await backend.start(onChange).catch((e) => {
+        console.error(e);
+        if (e.code === 'permission-denied') {
+          $('#app').innerHTML = `<div class="login"><div class="panel"><h1>متابعة الملفات</h1><div>الحساب <b>${esc(user.email || '')}</b> مش مسموح يفوت على هالتطبيق.</div><div class="muted">إذا هيدا غلط، اطلبي من المطوّر يزيد إيميلك.</div><button class="btn" data-act="switch-account" style="width:100%">الدخول بحساب تاني</button></div></div>`;
+        } else loginScreen('صار خطأ: ' + (e.code || e.message));
+      });
     });
   }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => { });
