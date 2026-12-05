@@ -17,4 +17,4 @@ export const FIREBASE_CONFIG = {
 // بينجاب من Firebase: Authentication ← Sign-in method ← Google ← Web SDK configuration.
 // إذا تعبّى، الدخول بيصير بزر Google المباشر بلا المرور على firebaseapp.com
 // (بيحلّ رسالة "The requested action is invalid" على بعض الأجهزة).
-export const GOOGLE_CLIENT_ID = "";
+export const GOOGLE_CLIENT_ID = "625115791194-nbt7q824u9ojo4ri1vd88ndejc3aasu2.apps.googleusercontent.com";
