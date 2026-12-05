@@ -1,5 +1,5 @@
 // يخلّي التطبيق يفتح بلا إنترنت
-const CACHE = 'ft-v2';
+const CACHE = 'ft-v3';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

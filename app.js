@@ -1,5 +1,5 @@
 // تطبيق متابعة الملفات
-import { FIREBASE_CONFIG } from './firebase-config.js';
+import { FIREBASE_CONFIG, GOOGLE_CLIENT_ID } from './firebase-config.js';
 
 const FB_VER = '10.14.1';
 const FB = `https://www.gstatic.com/firebasejs/${FB_VER}`;
@@ -103,6 +103,31 @@ class LocalBackend {
   }
 }
 
+/* ===== الدخول المباشر بحساب Google (بلا firebaseapp.com) ===== */
+let gisReady = null;
+function loadGis() {
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  if (!gisReady) gisReady = new Promise((res, rej) => {
+    const s = document.createElement('script');
+    s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = res; s.onerror = () => { gisReady = null; rej(new Error('ما قدرنا نحمّل صفحة Google، تأكدي من الإنترنت')); };
+    document.head.appendChild(s);
+  });
+  return gisReady;
+}
+async function gisToken(scope, hint) {
+  await loadGis();
+  return new Promise((res, rej) => {
+    const c = google.accounts.oauth2.initTokenClient({
+      client_id: GOOGLE_CLIENT_ID, scope, hint,
+      prompt: hint ? '' : 'select_account',
+      callback: (r) => r.error ? rej(Object.assign(new Error(r.error_description || r.error), { code: r.error })) : res(r),
+      error_callback: (e) => rej(Object.assign(new Error(e.message || e.type), { code: e.type }))
+    });
+    c.requestAccessToken();
+  });
+}
+
 /* ================= Firebase ================= */
 class FirebaseBackend {
   async init() {
@@ -113,6 +138,7 @@ class FirebaseBackend {
     this.app = initializeApp(FIREBASE_CONFIG);
     this.auth = auth.getAuth(this.app);
     this.db = fs.initializeFirestore(this.app, { localCache: fs.persistentLocalCache({ tabManager: fs.persistentMultipleTabManager() }) });
+    if (GOOGLE_CLIENT_ID) loadGis().catch(() => { });
   }
   provider(withDrive) {
     const p = new this.A.GoogleAuthProvider();
@@ -121,6 +147,11 @@ class FirebaseBackend {
     return p;
   }
   async signIn() {
+    if (GOOGLE_CLIENT_ID) {
+      const r = await gisToken('openid email profile');
+      await this.A.signInWithCredential(this.auth, this.A.GoogleAuthProvider.credential(null, r.access_token));
+      return;
+    }
     try { await this.A.signInWithPopup(this.auth, this.provider(false)); }
     catch (e) {
       if (e.code === 'auth/popup-blocked' || e.code === 'auth/operation-not-supported-in-environment') await this.A.signInWithRedirect(this.auth, this.provider(false));
@@ -217,6 +248,11 @@ class FirebaseBackend {
   }
   async driveToken() {
     if (this.token && this.tokenExp > Date.now()) return this.token;
+    if (GOOGLE_CLIENT_ID) {
+      const r = await gisToken('https://www.googleapis.com/auth/drive.file', this.auth.currentUser?.email);
+      this.token = r.access_token; this.tokenExp = Date.now() + (Number(r.expires_in || 3600) - 300) * 1000;
+      return this.token;
+    }
     const res = await this.A.reauthenticateWithPopup(this.auth.currentUser, this.provider(true));
     const cred = this.A.GoogleAuthProvider.credentialFromResult(res);
     this.token = cred.accessToken; this.tokenExp = Date.now() + 50 * 60 * 1000;

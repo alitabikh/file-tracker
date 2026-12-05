@@ -12,3 +12,9 @@ export const FIREBASE_CONFIG = {
   messagingSenderId: "625115791194",
   appId: "1:625115791194:web:3463279536ea9f58c8fd63"
 };
+
+// رقم تعريف الدخول بحساب Google (Web client ID) — مش سرّي كمان.
+// بينجاب من Firebase: Authentication ← Sign-in method ← Google ← Web SDK configuration.
+// إذا تعبّى، الدخول بيصير بزر Google المباشر بلا المرور على firebaseapp.com
+// (بيحلّ رسالة "The requested action is invalid" على بعض الأجهزة).
+export const GOOGLE_CLIENT_ID = "";
