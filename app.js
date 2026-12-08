@@ -29,8 +29,55 @@ const DEFAULT_SETTINGS = () => ({
   currentYear: 'y2026',
   lastBackup: 0,
   lastDriveBackup: 0,
-  nextId: 1
+  nextId: 1,
+  grading: DEFAULT_GRADING()
 });
+
+/* ================= ألوان الملفات ================= */
+// كل ملف إلو لون، لتعرف المعلمة على أي ملف عم تعلّم حتى لو نزلت لتحت
+const PALETTE = {
+  coral: { name: 'برتقالي', c: '#b9502a', soft: '#fbe3d8', bg: '#fff8f4', line: '#efc6b4' },
+  blue: { name: 'أزرق', c: '#2f6fb3', soft: '#dceafa', bg: '#f5f9fe', line: '#b9d3f0' },
+  green: { name: 'أخضر', c: '#2a7d52', soft: '#dcf1e4', bg: '#f4fbf7', line: '#b5dec5' },
+  purple: { name: 'بنفسجي', c: '#8e4aa3', soft: '#f3e6f5', bg: '#fbf6fb', line: '#e0cbe6' },
+  teal: { name: 'فيروزي', c: '#137f7f', soft: '#d9f1f0', bg: '#f3fbfb', line: '#b1dedc' },
+  rose: { name: 'زهري', c: '#b8386a', soft: '#fbe1eb', bg: '#fef6f9', line: '#f0bcd0' },
+  amber: { name: 'عسلي', c: '#9a6200', soft: '#fbecd0', bg: '#fffaf1', line: '#ecd29e' },
+  indigo: { name: 'نيلي', c: '#4b52b5', soft: '#e2e4fa', bg: '#f6f7fe', line: '#c3c7f0' }
+};
+const PALETTE_KEYS = Object.keys(PALETTE);
+const DEFAULT_COLOR = { arts: 'coral', training: 'blue', prep: 'green' };
+function fileColor(f) {
+  if (PALETTE[f.color]) return PALETTE[f.color];
+  if (DEFAULT_COLOR[f.id]) return PALETTE[DEFAULT_COLOR[f.id]];
+  const i = files().indexOf(f);
+  return PALETTE[PALETTE_KEYS[(i < 0 ? 0 : i) % PALETTE_KEYS.length]];
+}
+const themeVars = (f) => { const p = fileColor(f); return `--fc:${p.c};--fc-soft:${p.soft};--fc-bg:${p.bg};--fc-line:${p.line}`; };
+
+/* ================= العلامات على 20 ================= */
+// الأوزان بالمية لكل ملف. الملف اللي ما إلو وزن (أو وزنه 0) ما بيدخل بالعلامة.
+function DEFAULT_GRADING() { return { weights: { arts: 35, training: 45, prep: 20 }, min: 8, max: 20 }; }
+const grading = () => S.settings.grading || DEFAULT_GRADING();
+const fmtGrade = (g) => g == null ? '—' : String(g).replace(/\.0$/, '');
+// كل طالبة بتنقارن بأعلى طالبة بكل ملف، وبعدين منجمع النسب حسب الأوزان
+function computeGrades() {
+  const g = grading(), studs = studentList(), fs = files();
+  const maxes = Object.fromEntries(fs.map((f) => [f.id, Math.max(0, ...studs.map((s) => fileCount(s, f).done))]));
+  const wsum = fs.reduce((a, f) => a + (Number(g.weights?.[f.id]) || 0), 0);
+  const rows = studs.map((s) => {
+    const parts = fs.map((f) => {
+      const c = fileCount(s, f), w = Number(g.weights?.[f.id]) || 0;
+      return { f, done: c.done, total: c.total, w, rel: maxes[f.id] ? Math.min(1, c.done / maxes[f.id]) : 0 };
+    });
+    const score = wsum ? parts.reduce((a, p) => a + p.w * p.rel, 0) / wsum : 0;
+    const grade = score > 0 ? Math.round((g.min + (g.max - g.min) * score) * 2) / 2 : null;
+    return { s, parts, score, grade, rank: null };
+  });
+  const graded = rows.filter((r) => r.grade != null).sort((a, b) => b.score - a.score);
+  graded.forEach((r, i) => { r.rank = i && Math.abs(r.score - graded[i - 1].score) < 1e-9 ? graded[i - 1].rank : i + 1; });
+  return { rows, graded, maxes, wsum, g };
+}
 
 // أسماء الطالبات مش محطوطة بالكود لأنو الكود عام على GitHub.
 // بتنضاف من شاشة الطالبات، أو باسترجاع ملف students-initial.json من "النسخ الاحتياطي".
@@ -341,6 +388,15 @@ async function exportExcel() {
   const sum = [['الطالبة', ...files().map((f) => `${f.name} %`), 'المجموع %']];
   studs.forEach((s) => sum.push([s.name, ...files().map((f) => { const c = fileCount(s, f); return pct(c.done, c.total); }), (() => { const c = overall(s); return pct(c.done, c.total); })()]));
   X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(sum), 'الملخص');
+  const G = computeGrades(), gf = files().filter((f) => Number(G.g.weights?.[f.id]) > 0);
+  const gsh = [['الترتيب', 'الطالبة', ...gf.map((f) => `${f.name} (منجز)`), ...gf.map((f) => `${f.name} % من الأعلى`), 'النتيجة الموزونة %', `العلامة /${G.g.max}`]];
+  [...G.graded, ...G.rows.filter((r) => r.grade == null)].forEach((r) => {
+    const pp = gf.map((f) => r.parts.find((p) => p.f.id === f.id));
+    gsh.push([r.rank ?? '—', r.s.name, ...pp.map((p) => p.done), ...pp.map((p) => Math.round(p.rel * 100)), Math.round(r.score * 100), r.grade ?? '—']);
+  });
+  gsh.push([], ['أعلى إنجاز بالصف', '', ...gf.map((f) => G.maxes[f.id])], ['الأوزان', '', ...gf.map((f) => `${Math.round(G.g.weights[f.id] / G.wsum * 100)}%`)],
+    ['طريقة الحساب', `نسبة كل ملف = إنجاز الطالبة ÷ أعلى إنجاز بالصف. العلامة = ${G.g.min} + (${G.g.max - G.g.min} × النتيجة الموزونة)، مدوّرة لأقرب نص علامة.`]);
+  X.utils.book_append_sheet(wb, X.utils.aoa_to_sheet(gsh), 'العلامات');
   for (const f of files()) {
     const head = ['الطالبة'];
     if (f.hasAxis) head.push('المحور');
@@ -422,7 +478,7 @@ function viewFiles() {
   const finished = counts.filter((c) => c.total && c.done === c.total).length;
   const avg = pct(totalDone, totalAll);
 
-  const tabs = `<div class="tabs" role="tablist">${files().map((f) => `<button class="${f.id === file.id ? 'on' : ''}" data-act="file" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</div>`;
+  const tabs = fileTabs(file.id, 'file');
   const chips = file.stages.length > 1 ? `<div class="chips">${file.stages.map((s) => `<button class="${s.id === stage.id ? 'on' : ''}" data-act="stage" data-id="${s.id}">${esc(s.name)}</button>`).join('')}</div>` : '';
   const stats = `<div class="stats">
     <div class="stat"><span class="label">معدّل الصف</span><span class="value ${pctClass(avg)}">${avg}%</span><span class="hint">${esc(stage.name)}</span></div>
@@ -432,11 +488,17 @@ function viewFiles() {
 
   const cards = studs.map((s) => studentCard(s, file, stage)).join('');
   const table = stageTable(studs, file, stage);
-  return header(`ملف ${file.name}`, yearHTML(), tabs + chips + stats) +
+  const strip = `<div class="file-strip" aria-hidden="true"><span class="dot"></span>ملف ${esc(file.name)}<span class="strip-stage">${esc(stage.name)}</span></div>`;
+  return `<div class="ftheme" style="${themeVars(file)}">` + header(`ملف ${file.name}`, yearHTML(), tabs + chips + stats) + strip +
     `<div class="content">${backupBanner()}
       ${stage.editable ? `<div class="row"><span class="muted grow">${stageItems(stage).length} بطاقات</span><button class="linkish" data-act="nav" data-v="settings">إدارة البطاقات</button></div>` : ''}
       ${studs.length ? `<div class="view-cards list">${cards}</div><div class="view-table">${table}</div>` : `<div class="panel"><h3>ما في طالبات لهلّق</h3><div class="muted">استرجعي ملف قائمة الطالبات من "النسخ الاحتياطي"، أو ضيفي الطالبات وحدة وحدة.</div><div class="row"><button class="btn" data-act="nav" data-v="backup">استرجاع ملف</button><button class="btn light" data-act="nav" data-v="students">إضافة طالبة</button></div></div>`}
-    </div>`;
+    </div></div>`;
+}
+
+// أزرار الملفات، كل زر بلون ملفه
+function fileTabs(activeId, act, extra = '') {
+  return `<div class="tabs" role="tablist">${files().map((f) => `<button class="ftab ${f.id === activeId ? 'on' : ''}" style="--tc:${fileColor(f).c}" data-act="${act}" data-id="${f.id}"><span class="dot"></span>${esc(f.name)}</button>`).join('')}${extra}</div>`;
 }
 
 function scoreHTML(c) {
@@ -499,12 +561,13 @@ function studentRows() {
   const q = ui.search.trim();
   const list = studentList().filter((s) => !q || s.name.includes(q));
   if (!list.length) return '<div class="panel muted">ما في نتائج</div>';
+  const G = computeGrades(), gradeOf = Object.fromEntries(G.rows.map((r) => [r.s.id, r.grade]));
   return list.map((s) => {
-    const c = overall(s), p = pct(c.done, c.total);
+    const c = overall(s), p = pct(c.done, c.total), gr = gradeOf[s.id];
     return `<button class="card" style="border:none;text-align:right" data-act="profile" data-sid="${s.id}">
-      <div class="card-head"><div><div class="name">${esc(s.name)}</div>${s.axis ? `<span class="badge">محور: ${esc(s.axis)}</span>` : ''}</div><span class="score ${pctClass(p)}">${p}%</span></div>
+      <div class="card-head"><div><div class="name">${esc(s.name)}</div>${s.axis ? `<span class="badge">محور: ${esc(s.axis)}</span>` : ''}</div><span class="score ${pctClass(p)}">${p}%${gr != null ? ` <small>· ${fmtGrade(gr)}/${G.g.max}</small>` : ''}</span></div>
       ${bar(p)}
-      <div class="muted">${files().map((f) => { const fc = fileCount(s, f); return `${esc(f.name)}: ${fc.done} من ${fc.total}`; }).join(' · ')}</div>
+      <div class="muted">${files().map((f) => { const fc = fileCount(s, f); return `<span style="color:${fileColor(f).c};font-weight:700">${esc(f.name)}</span>: ${fc.done} من ${fc.total}`; }).join(' · ')}</div>
     </button>`;
   }).join('');
 }
@@ -515,9 +578,11 @@ function viewProfile() {
   if (!s) { ui.view = 'students'; return viewStudents(); }
   const c = overall(s), p = pct(c.done, c.total);
   const back = `<button class="icon-btn" data-act="nav" data-v="students" aria-label="رجوع">${ICON.back}</button>`;
+  const G = computeGrades(), gr = G.rows.find((r) => r.s.id === s.id);
   const stats = `<div class="stats">
     <div class="stat"><span class="label">التقدّم العام</span><span class="value ${pctClass(p)}">${p}%</span><span class="hint">${c.done} من ${c.total} بند</span></div>
-    ${files().slice(0, 2).map((f) => { const fc = fileCount(s, f), fp = pct(fc.done, fc.total); return `<div class="stat"><span class="label">${esc(f.name)}</span><span class="value ${pctClass(fp)}">${fp}%</span><span class="hint">${fc.done} من ${fc.total}</span></div>`; }).join('')}
+    <div class="stat"><span class="label">العلامة</span><span class="value ${gr?.grade != null ? pctClass(gr.grade / G.g.max * 100) : ''}">${fmtGrade(gr?.grade)} <small style="font-size:15px;color:var(--muted)">/ ${G.g.max}</small></span><span class="hint">مقارنة بالرفيقات</span></div>
+    <div class="stat"><span class="label">الترتيب</span><span class="value">${gr?.rank ?? '—'}</span><span class="hint">من ${G.graded.length} طالبة</span></div>
   </div>`;
   const cards = files().map((f) => {
     const fc = fileCount(s, f), fp = pct(fc.done, fc.total);
@@ -528,7 +593,7 @@ function viewProfile() {
         ${miss.length && miss.length < sc.total ? `<div class="missing">${st.style === 'boxes' ? `<span>ناقصها ${miss.length} ${miss.length > 10 ? 'بطاقة' : 'بطاقات'}</span>` : miss.map((it) => `<span>${esc(groupOf(st, it.id))}${esc(it.name)}</span>`).join('')}</div>` : ''}
         ${miss.length === sc.total ? '<div class="muted">بعدها ما بلّشت</div>' : ''}</div>`;
     }).join('');
-    return `<div class="panel"><div class="row"><h3 class="grow">ملف ${esc(f.name)}</h3><span class="score ${pctClass(fp)}" style="font-size:20px">${fp}%</span></div>${stagesHTML}${notesHTML(s, f)}</div>`;
+    return `<div class="panel ftheme-panel" style="${themeVars(f)}"><div class="row"><h3 class="grow"><span class="dot"></span>ملف ${esc(f.name)}</h3><span class="score ${pctClass(fp)}" style="font-size:20px">${fp}%</span></div>${stagesHTML}${notesHTML(s, f)}</div>`;
   }).join('');
   return header(s.name, `${yearHTML()}${s.axis ? ' · محور: ' + esc(s.axis) : ''}`, `<div class="row">${back}<div class="grow"></div></div>` + stats) +
     `<div class="content">
@@ -539,12 +604,49 @@ function viewProfile() {
         <div class="row"><button class="btn" data-act="save-profile" data-sid="${s.id}">حفظ</button><div class="grow"></div><button class="btn danger" data-act="del-student" data-sid="${s.id}">حذف الطالبة</button></div>
         <div class="muted">آخر تعديل: ${fmtDateTime(s.updated)}</div>
       </div>
+      ${gradeBreakdown(gr, G)}
       <div class="grid2">${cards}</div>
     </div>`;
 }
 
+// شرح العلامة لطالبة: نسبتها من أعلى طالبة بكل ملف × وزن الملف
+function gradeBreakdown(r, G) {
+  if (!r) return '';
+  if (!G.wsum) return `<div class="panel"><h3>العلامة</h3><div class="muted">ما في أوزان للملفات. حطّي الأوزان من الإعدادات.</div></div>`;
+  if (r.grade == null) return `<div class="panel"><h3>العلامة</h3><div class="muted">ما في تقدّم مسجّل لهالطالبة بالملفات اللي إلها وزن، فما انحسبتلها علامة.</div></div>`;
+  const lines = r.parts.filter((p) => p.w > 0).map((p) => `<tr><td class="nm"><span class="dot" style="--fc:${fileColor(p.f).c}"></span>${esc(p.f.name)}</td>
+    <td>${p.done} <span class="muted">من أعلى ${G.maxes[p.f.id]}</span></td><td>${Math.round(p.rel * 100)}%</td><td>× ${Math.round(p.w / G.wsum * 100)}%</td></tr>`).join('');
+  return `<div class="panel"><div class="row"><h3 class="grow">كيف انحسبت العلامة؟</h3><span class="score ${pctClass(r.grade / G.g.max * 100)}" style="font-size:20px">${fmtGrade(r.grade)} / ${G.g.max}</span></div>
+    <div class="table-wrap" style="padding:0"><table><tr><th style="text-align:right">الملف</th><th>إنجازها</th><th>نسبتها من الأعلى</th><th>الوزن</th></tr>${lines}</table></div>
+    <div class="muted">النتيجة ${Math.round(r.score * 100)}%، والعلامة = ${G.g.min} + (${G.g.max - G.g.min} × ${Math.round(r.score * 100)}%)، مدوّرة لأقرب نص علامة.</div></div>`;
+}
+
 /* ---------- المقارنة ---------- */
+const GRADES_TAB = '__grades';
+function viewGrades() {
+  const G = computeGrades();
+  const tabs = fileTabs(null, 'cmp-file', `<button class="ftab on" style="--tc:#8e4aa3" data-act="cmp-file" data-id="${GRADES_TAB}">العلامات</button>`);
+  const avg = G.graded.length ? Math.round(G.graded.reduce((a, r) => a + r.grade, 0) / G.graded.length * 10) / 10 : null;
+  const stats = `<div class="stats">
+    <div class="stat"><span class="label">معدّل الصف</span><span class="value">${fmtGrade(avg)}</span><span class="hint">من ${G.g.max}</span></div>
+    <div class="stat"><span class="label">أعلى علامة</span><span class="value pct-done">${fmtGrade(G.graded[0]?.grade)}</span><span class="hint">${esc(G.graded[0]?.s.name || '')}</span></div>
+    <div class="stat"><span class="label">بلا علامة</span><span class="value">${G.rows.length - G.graded.length}</span><span class="hint">ما في تقدّم مسجّل</span></div>
+  </div>`;
+  const ordered = [...G.graded, ...G.rows.filter((r) => r.grade == null)];
+  const rows = ordered.map((r) => `<button class="card" style="border:none;text-align:right" data-act="profile" data-sid="${r.s.id}">
+      <div class="card-head"><div class="row"><span class="rank">${r.rank ?? '—'}</span><span class="name">${esc(r.s.name)}</span></div>
+      <span class="score ${r.grade != null ? pctClass(r.grade / G.g.max * 100) : ''}" style="font-size:20px">${fmtGrade(r.grade)} <small>/ ${G.g.max}</small></span></div>
+      <div class="grade-parts">${r.parts.filter((p) => p.w > 0).map((p) => `<span style="--fc:${fileColor(p.f).c}"><span class="dot"></span>${esc(p.f.name)} ${p.done}</span>`).join('')}</div>
+    </button>`).join('');
+  const weights = files().filter((f) => Number(G.g.weights?.[f.id]) > 0).map((f) => `${esc(f.name)} ${Math.round(G.g.weights[f.id] / G.wsum * 100)}%`).join(' · ');
+  return header('المقارنة', yearHTML(), stats + tabs) +
+    `<div class="content"><div class="panel"><div class="muted">كل طالبة بتنقارن بأعلى طالبة بكل ملف، وبعدين منجمع حسب الأوزان: ${weights || 'ما في أوزان'}. العلامات بتتحدّث لحالها مع كل علامة صح.</div>
+      <div class="row"><button class="linkish" data-act="nav" data-v="settings">تعديل الأوزان</button></div></div>
+      <div class="list">${rows}</div></div>`;
+}
+
 function viewCompare() {
+  if (ui.compareFile === GRADES_TAB) return viewGrades();
   const studs = studentList();
   const file = fileById(ui.compareFile) || files()[0];
   if (!file) return header('المقارنة', yearHTML());
@@ -575,9 +677,9 @@ function viewCompare() {
     <div><b style="font-size:18px">${missing.length}</b> <span class="muted">من ${studs.length} طالبة بعدهن ما خلّصوا هالبند</span></div>
     <div class="missing">${missing.map((s) => `<span>${esc(s.name)}</span>`).join('') || '<span style="background:#e6f4ec;color:#2f7d4f">كل الطالبات خلّصوه</span>'}</div></div>`;
 
-  const tabs = `<div class="tabs">${files().map((f) => `<button class="${f.id === file.id ? 'on' : ''}" data-act="cmp-file" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</div>`;
-  return header('المقارنة', yearHTML(), `<div class="stats">${classAvg}</div>` + tabs) +
-    `<div class="content">${miss}<h3 class="section-title">ترتيب الطالبات بملف ${esc(file.name)}</h3><div class="list">${rows}</div></div>`;
+  const tabs = fileTabs(file.id, 'cmp-file', `<button class="ftab" style="--tc:#8e4aa3" data-act="cmp-file" data-id="${GRADES_TAB}">العلامات</button>`);
+  return `<div class="ftheme" style="${themeVars(file)}">` + header('المقارنة', yearHTML(), `<div class="stats">${classAvg}</div>` + tabs) +
+    `<div class="content">${miss}<h3 class="section-title">ترتيب الطالبات بملف ${esc(file.name)}</h3><div class="list">${rows}</div></div></div>`;
 }
 
 /* ---------- النسخ الاحتياطي ---------- */
@@ -605,8 +707,10 @@ function viewSettings() {
   const yearOpts = S.settings.years.map((y) => `<option value="${y.id}" ${y.id === S.settings.currentYear ? 'selected' : ''}>${esc(y.name)}</option>`).join('');
   const fileBlocks = files().map((f) => {
     const editable = f.stages.filter((s) => s.editable);
-    return `<div class="panel"><div class="row"><input type="text" value="${esc(f.name)}" data-act="rename-file" data-id="${f.id}" aria-label="اسم الملف" class="grow"><button class="btn danger" data-act="del-file" data-id="${f.id}">حذف</button></div>
+    const cur = fileColor(f);
+    return `<div class="panel" style="border-top:6px solid ${cur.c}"><div class="row"><input type="text" value="${esc(f.name)}" data-act="rename-file" data-id="${f.id}" aria-label="اسم الملف" class="grow"><button class="btn danger" data-act="del-file" data-id="${f.id}">حذف</button></div>
       <div class="muted">${f.stages.map((s) => `${esc(s.name)} (${stageItems(s).length})`).join(' · ')}${f.hasAxis ? ' · فيه محور' : ''}</div>
+      <div class="row" style="flex-wrap:wrap;gap:6px"><span class="muted">لون الملف:</span>${PALETTE_KEYS.map((k) => `<button class="swatch ${PALETTE[k] === cur ? 'on' : ''}" style="--sw:${PALETTE[k].c}" data-act="file-color" data-id="${f.id}" data-c="${k}" aria-label="${PALETTE[k].name}" title="${PALETTE[k].name}"></button>`).join('')}</div>
       ${editable.map((st) => `<div style="display:flex;flex-direction:column;gap:8px"><b>${esc(st.name)}</b>
         ${stageItems(st).map((it, i) => `<div class="item-row"><span class="num">${i + 1}.</span><input type="text" value="${esc(it.name)}" data-act="rename-item" data-f="${f.id}" data-s="${st.id}" data-i="${it.id}" aria-label="اسم البطاقة" class="grow"><button class="btn danger" style="padding:0 12px" data-act="del-item" data-f="${f.id}" data-s="${st.id}" data-i="${it.id}" aria-label="حذف ${esc(it.name)}">حذف</button></div>`).join('')}
         <div class="row"><input type="text" id="new-item-${f.id}-${st.id}" placeholder="اسم بطاقة جديدة" class="grow"><button class="btn" data-act="add-item" data-f="${f.id}" data-s="${st.id}">إضافة</button></div></div>`).join('')}
@@ -624,6 +728,9 @@ function viewSettings() {
       <label class="row" style="font-size:14px"><input type="checkbox" id="copy-names" style="width:20px;height:20px"> انقلي أسماء الطالبات (بلا العلامات)</label>
       <button class="btn" data-act="new-year">إنشاء السنة الجديدة</button></div>
 
+    <h3 class="section-title">العلامات</h3>
+    ${gradingSettings()}
+
     <h3 class="section-title">الملفات والبطاقات</h3>
     <div class="grid2">${fileBlocks}</div>
     <div class="panel"><h3>إضافة ملف جديد</h3>
@@ -635,11 +742,30 @@ function viewSettings() {
   </div>`;
 }
 
+function gradingSettings() {
+  const g = grading();
+  const sum = files().reduce((a, f) => a + (Number(g.weights?.[f.id]) || 0), 0);
+  return `<div class="panel"><div class="muted">وزن كل ملف من العلامة بالمية. لما تزيدي ملفات جديدة، وزّعي الأوزان من جديد. الملف اللي وزنه 0 ما بيدخل بالعلامة.</div>
+    ${files().map((f) => `<div class="item-row"><span class="dot" style="--fc:${fileColor(f).c}"></span><label class="grow" for="w-${f.id}">${esc(f.name)}</label>
+      <input type="number" id="w-${f.id}" min="0" max="100" step="5" inputmode="numeric" value="${Number(g.weights?.[f.id]) || 0}" data-act="weight" data-id="${f.id}" style="width:90px"><span class="muted">%</span></div>`).join('')}
+    <div class="${sum === 100 ? 'pill ok' : 'pill warn'}" style="align-self:flex-start">مجموع الأوزان: ${sum}%${sum === 100 ? '' : ' (الأفضل يكون 100%)'}</div>
+    <div class="row"><label class="grow" for="g-min">أدنى علامة لمن عندها تقدّم</label><input type="number" id="g-min" min="0" step="1" inputmode="numeric" value="${g.min}" data-act="grade-min" style="width:90px"></div>
+    <div class="row"><label class="grow" for="g-max">العلامة القصوى</label><input type="number" id="g-max" min="1" step="1" inputmode="numeric" value="${g.max}" data-act="grade-max" style="width:90px"></div>
+    <button class="linkish" data-act="cmp-grades">شوفي العلامات</button></div>`;
+}
+function setGrading(fn) {
+  const g = JSON.parse(JSON.stringify(grading()));
+  g.weights = g.weights || {};
+  fn(g);
+  if (!(g.max > g.min)) return toast('العلامة القصوى لازم تكون أكبر من أدنى علامة');
+  S.settings.grading = g; saveSettings(); toast('انحفظت إعدادات العلامات');
+}
+
 /* ================= الأحداث ================= */
 document.addEventListener('click', async (e) => {
   const el = e.target.closest('[data-act]'); if (!el) return;
   const a = el.dataset.act, d = el.dataset;
-  if (['note', 'rename-file', 'rename-item'].includes(a)) return;
+  if (['note', 'rename-file', 'rename-item', 'weight', 'grade-min', 'grade-max'].includes(a)) return;
   switch (a) {
     case 'nav': ui.view = d.v; window.scrollTo(0, 0); render(); break;
     case 'file': ui.fileId = d.id; ui.stageId = null; ui.open = null; render(); break;
@@ -656,6 +782,8 @@ document.addEventListener('click', async (e) => {
       if (confirm(`حذف ${S.students[d.sid]?.name} مع كل علاماتها؟ (إذا عندك نسخة احتياطية فيكي ترجّعيها)`)) { backend.deleteStudent(d.sid); delete S.students[d.sid]; ui.view = 'students'; render(); }
       break;
     case 'cmp-file': ui.compareFile = d.id; ui.missStage = null; ui.missItem = null; render(); break;
+    case 'cmp-grades': ui.compareFile = GRADES_TAB; ui.view = 'compare'; window.scrollTo(0, 0); render(); break;
+    case 'file-color': fileById(d.id).color = d.c; saveSettings(); break;
     case 'download': downloadBackup(); break;
     case 'drive': driveBackup(); break;
     case 'excel': exportExcel(); break;
@@ -698,6 +826,9 @@ document.addEventListener('change', async (e) => {
   if (d.act === 'note') return saveNote(d.sid, d.f, el.value);
   if (d.act === 'rename-file') { const f = fileById(d.id); if (el.value.trim()) { f.name = el.value.trim(); saveSettings(); toast('انحفظ الاسم'); } return; }
   if (d.act === 'rename-item') { const st = fileById(d.f).stages.find((s) => s.id === d.s); const it = stageItems(st).find((i) => i.id === d.i); if (el.value.trim()) { it.name = el.value.trim(); saveSettings(); toast('انحفظ الاسم'); } return; }
+  if (d.act === 'weight') return setGrading((g) => { g.weights[d.id] = Math.max(0, Math.min(100, Number(el.value) || 0)); });
+  if (d.act === 'grade-min') return setGrading((g) => { g.min = Math.max(0, Number(el.value) || 0); });
+  if (d.act === 'grade-max') return setGrading((g) => { g.max = Number(el.value) || 20; });
   if (el.id === 'restore' && el.files[0]) return restoreBackup(el.files[0]);
   if (el.id === 'miss-stage') { ui.missStage = el.value; ui.missItem = null; return render(); }
   if (el.id === 'miss-item') { ui.missItem = el.value; return render(); }

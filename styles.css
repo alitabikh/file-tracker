@@ -140,3 +140,44 @@ th{white-space:nowrap}
 .login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:24px}
 .login .panel{max-width:400px;text-align:center;align-items:center;padding:32px 24px}
 .login h1{margin:0;font-size:26px}
+
+/* ---------- ألوان الملفات ---------- */
+/* جوّا شاشة الملف، اللون الأساسي بيصير لون الملف، فكل الأزرار والعلامات بتتلوّن فيه */
+.ftheme{--accent:var(--fc);--panel:var(--fc-soft);--track:var(--fc-soft);background:var(--fc-bg);min-height:100vh}
+@media (min-width:900px){.ftheme{background:transparent;min-height:0}}
+.ftheme .card{box-shadow:0 2px 10px rgba(0,0,0,.05);border-inline-start:5px solid var(--fc)}
+.ftheme .card.open{outline:2px solid var(--fc-line)}
+.ftheme .tick{border-color:var(--fc-line)}
+.ftheme .tick .box{border-color:var(--fc-line)}
+.ftheme .tick.on{background:var(--fc-soft);border-color:var(--fc)}
+.ftheme .boxes button{border-color:var(--fc-line)}
+.ftheme .cb{border-color:var(--fc-line)}
+.ftheme .bar.mid > i,.ftheme .bar.low > i{background:var(--fc);opacity:.55}
+.ftheme .badge{background:var(--fc-soft);color:var(--fc)}
+.ftheme .chips button{border-color:var(--fc-line)}
+.ftheme .chips button.on{background:var(--fc);border-color:var(--fc);color:#fff}
+.ftheme textarea,.ftheme input[type=text]{border-color:var(--fc-line)}
+.ftheme th.grp{border-bottom-color:var(--fc-line)}
+.ftheme td{border-top-color:var(--fc-soft)}
+
+/* شريط اسم الملف: بيضل ظاهر فوق لما المعلمة تنزل لتحت */
+.file-strip{position:sticky;top:8px;z-index:15;margin:10px 16px 0;display:flex;align-items:center;gap:8px;background:var(--fc);color:#fff;font-weight:800;font-size:15px;padding:10px 16px;border-radius:14px;box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.file-strip .dot{background:#fff}
+.file-strip .strip-stage{margin-inline-start:auto;font-weight:500;font-size:13px;background:rgba(255,255,255,.22);padding:3px 10px;border-radius:10px}
+@media (min-width:900px){.file-strip{margin:12px 0 0;top:12px}}
+
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;background:var(--fc,var(--accent));margin-inline-end:6px;flex:0 0 10px}
+.tabs{flex-wrap:wrap}
+.tabs button.ftab{border-bottom:4px solid var(--tc);display:inline-flex;align-items:center;justify-content:center;gap:2px;padding:0 10px}
+.tabs button.ftab .dot{background:var(--tc)}
+.tabs button.ftab.on{background:var(--tc);color:#fff}
+.tabs button.ftab.on .dot{background:#fff}
+.ftheme-panel{border-top:6px solid var(--fc)}
+.ftheme-panel h3{color:var(--fc)}
+.ftheme-panel .bar > i{background:var(--fc)}
+
+.swatch{width:32px;height:32px;border-radius:50%;border:3px solid #fff;background:var(--sw);box-shadow:0 0 0 1px #ddd}
+.swatch.on{box-shadow:0 0 0 3px var(--sw)}
+.grade-parts{display:flex;flex-wrap:wrap;gap:6px}
+.grade-parts > span{display:inline-flex;align-items:center;font-size:12px;color:var(--fc);background:#fff;border:1px solid currentColor;padding:2px 9px;border-radius:9px}
+input[type=number]{border:1px solid #e0cbe6;border-radius:12px;padding:8px 10px;background:#fff;min-height:44px;text-align:center}
