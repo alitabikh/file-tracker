@@ -180,4 +180,14 @@ th{white-space:nowrap}
 .swatch.on{box-shadow:0 0 0 3px var(--sw)}
 .grade-parts{display:flex;flex-wrap:wrap;gap:6px}
 .grade-parts > span{display:inline-flex;align-items:center;font-size:12px;color:var(--fc);background:#fff;border:1px solid currentColor;padding:2px 9px;border-radius:9px}
+/* ---------- تقرير PDF ---------- */
+/* بينبنى برّا الشاشة، بنفس ستايل الداشبورد، وبيتصوّر بطاقة بطاقة */
+.pdf-sheet{position:fixed;top:0;left:-10000px;width:760px;direction:rtl;background:var(--bg);color:var(--ink)}
+.pdf-block{padding:0 0 2px}
+.pdf-sheet .top{border-radius:24px}
+.pdf-sheet .dot{margin-left:6px;margin-right:0}
+.pdf-note{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:12px;background:var(--bg);border-right:5px solid var(--fc)}
+.pdf-note b{color:var(--fc);font-size:14px}
+.pdf-note div{white-space:pre-wrap;font-size:14px;line-height:1.7}
 input[type=number]{border:1px solid #e0cbe6;border-radius:12px;padding:8px 10px;background:#fff;min-height:44px;text-align:center}
+.pc{display:inline-block;direction:ltr;unicode-bidi:isolate}

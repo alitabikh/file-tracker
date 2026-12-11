@@ -101,6 +101,8 @@ const fmtDateTime = (t) => t ? new Date(t).toLocaleString('ar-LB', { month: 'sho
 const pct = (d, t) => t ? Math.round((d / t) * 100) : 0;
 const pctClass = (p) => p >= 100 ? 'pct-done' : p >= 70 ? 'pct-high' : p >= 40 ? 'pct-mid' : 'pct-low';
 const barClass = (p) => p >= 70 ? '' : p >= 40 ? 'mid' : 'low';
+// النسبة بصندوق لحالها، لتطلع "60%" مش "%60" بالـPDF
+const pcHTML = (p) => `<span class="pc">${p}%</span>`;
 const bar = (p) => `<div class="bar ${barClass(p)}" role="img" aria-label="${p}%"><i style="width:${Math.min(p, 100)}%"></i></div>`;
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2600); }
 
@@ -413,6 +415,96 @@ async function exportExcel() {
   }
   X.writeFile(wb, `متابعة-الملفات-${yearName().replace(/\s/g, '')}-${new Date().toISOString().slice(0, 10)}.xlsx`);
 }
+/* ================= تقرير PDF للطالبة ================= */
+// الـPDF بينعمل على جهاز المعلمة لحظة الكبس، وبيروح عالمشاركة أو التحميل مباشرة.
+// ما بينحفظ ولا شي منه بالداتابيز. العلامة على 20 والترتيب ما بيطلعوا فيه.
+const PDF_LIBS = [
+  'https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js',
+  'https://cdn.jsdelivr.net/npm/jspdf@4.2.1/dist/jspdf.umd.min.js'
+];
+function loadScript(src) {
+  return new Promise((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
+}
+async function loadPdfLibs() {
+  if (!window.html2canvas) await loadScript(PDF_LIBS[0]);
+  if (!window.jspdf) await loadScript(PDF_LIBS[1]);
+}
+
+function studentReportBlocks(s) {
+  const c = overall(s), p = pct(c.done, c.total);
+  const doneFiles = files().filter((f) => { const fc = fileCount(s, f); return fc.total && fc.done === fc.total; }).length;
+  const today = new Date().toLocaleDateString('ar-LB', { year: 'numeric', month: 'long', day: 'numeric' });
+  const head = `<div class="top pdf-top"><div class="top-row"><div><div class="sub">تقرير تقدّم الطالبة · ${yearHTML()}</div><h2>${esc(s.name)}</h2>${s.axis ? `<span class="badge">محور: ${esc(s.axis)}</span>` : ''}</div><div class="sub">${today}</div></div>
+    <div class="stats">
+      <div class="stat"><span class="label">التقدّم العام</span><span class="value ${pctClass(p)}">${pcHTML(p)}</span><span class="hint">بكل الملفات</span></div>
+      <div class="stat"><span class="label">البنود المنجزة</span><span class="value">${c.done} <small style="font-size:15px;color:var(--muted)">من ${c.total}</small></span><span class="hint">بند</span></div>
+      <div class="stat"><span class="label">ملفات مكتملة</span><span class="value">${doneFiles} <small style="font-size:15px;color:var(--muted)">من ${files().length}</small></span><span class="hint">ملف</span></div>
+    </div></div>`;
+  const blocks = [head, ...files().map((f) => filePanelHTML(s, f))];
+  const notes = files().filter((f) => s.notes?.[f.id]?.text?.trim());
+  if (notes.length) {
+    blocks.push(`<div class="panel"><h3>ملاحظات المعلمة</h3>${notes.map((f) => `<div class="pdf-note" style="--fc:${fileColor(f).c}"><b><span class="dot"></span>ملف ${esc(f.name)}</b><div>${esc(s.notes[f.id].text.trim())}</div></div>`).join('')}</div>`);
+  }
+  return blocks;
+}
+
+async function makeStudentPdf(sid) {
+  const s = S.students[sid] && { id: sid, ...S.students[sid] };
+  if (!s) return;
+  toast('عم نجهّز التقرير…');
+  try { await loadPdfLibs(); } catch { return toast('بدك إنترنت لأول مرة لتطلّعي PDF'); }
+  const sheet = document.createElement('div');
+  sheet.className = 'pdf-sheet';
+  sheet.innerHTML = studentReportBlocks(s).map((b) => `<div class="pdf-block">${b}</div>`).join('');
+  document.body.appendChild(sheet);
+  try {
+    if (document.fonts?.ready) await document.fonts.ready;
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+    const W = 210, H = 297, M = 10, GAP = 4, inner = W - 2 * M;
+    const paintBg = () => { doc.setFillColor(251, 246, 251); doc.rect(0, 0, W, H, 'F'); };
+    paintBg();
+    let y = M;
+    // كل بطاقة صورة لحالها، وإذا ما وسعت بالصفحة بتنزل عالصفحة اللي بعدها (ما بتنقصّ بالنص)
+    for (const el of sheet.children) {
+      const canvas = await html2canvas(el, { scale: 2, backgroundColor: null, useCORS: true, logging: false });
+      let w = inner, h = canvas.height * w / canvas.width;
+      if (h > H - 2 * M) { h = H - 2 * M; w = canvas.width * h / canvas.height; }
+      if (y + h > H - M && y > M) { doc.addPage(); paintBg(); y = M; }
+      doc.addImage(canvas.toDataURL('image/png'), 'PNG', M + (inner - w) / 2, y, w, h);
+      y += h + GAP;
+    }
+    const blob = doc.output('blob');
+    const name = `تقرير-${s.name.trim().replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '-')}.pdf`;
+    await deliverPdf(blob, name, s.name);
+  } catch (e) { console.error(e); toast('ما زبط التقرير: ' + (e.message || e)); }
+  finally { sheet.remove(); }
+}
+
+// على الموبايل بيفتح المشاركة (واتساب…)، وإذا ما بيقدر بيحمّل الملف عالجهاز
+async function deliverPdf(blob, name, studentName) {
+  const file = new File([blob], name, { type: 'application/pdf' });
+  const canShare = navigator.canShare && navigator.canShare({ files: [file] });
+  if (canShare) {
+    try { await navigator.share({ files: [file], title: `تقرير ${studentName}` }); return; }
+    catch (e) {
+      if (e.name === 'AbortError') return;
+      // إذا طوّل التجهيز والمتصفح ما سمح بالمشاركة، منسأل المعلمة تكبس مرة تانية
+      pdfReady = { file, blob, name };
+      modal(`<h3>التقرير جاهز</h3><div class="muted">${esc(studentName)}</div><div class="row"><button class="btn grow" data-act="pdf-share">مشاركة</button><button class="btn light grow" data-act="pdf-download">تحميل</button></div><button class="btn light" data-act="close-modal">إغلاق</button>`);
+      return;
+    }
+  }
+  downloadBlob(blob, name);
+  toast('انحفظ التقرير عالجهاز');
+}
+let pdfReady = null;
+function downloadBlob(blob, name) {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+}
+
 function groupOf(stage, itemId) { const g = stage.groups.find((g) => g.items.some((i) => i.id === itemId)); return g && g.name ? g.name + ' ' : ''; }
 
 /* ================= الأيقونات ================= */
@@ -503,7 +595,7 @@ function fileTabs(activeId, act, extra = '') {
 
 function scoreHTML(c) {
   const p = pct(c.done, c.total);
-  return `<span class="score ${pctClass(p)}">${c.done} <small>من ${c.total}</small> · ${p}%</span>`;
+  return `<span class="score ${pctClass(p)}">${c.done} <small>من ${c.total}</small> · ${pcHTML(p)}</span>`;
 }
 
 function ticksHTML(s, file, stage) {
@@ -584,18 +676,9 @@ function viewProfile() {
     <div class="stat"><span class="label">العلامة</span><span class="value ${gr?.grade != null ? pctClass(gr.grade / G.g.max * 100) : ''}">${fmtGrade(gr?.grade)} <small style="font-size:15px;color:var(--muted)">/ ${G.g.max}</small></span><span class="hint">مقارنة بالرفيقات</span></div>
     <div class="stat"><span class="label">الترتيب</span><span class="value">${gr?.rank ?? '—'}</span><span class="hint">من ${G.graded.length} طالبة</span></div>
   </div>`;
-  const cards = files().map((f) => {
-    const fc = fileCount(s, f), fp = pct(fc.done, fc.total);
-    const stagesHTML = f.stages.map((st) => {
-      const sc = stageCount(s, f, st), sp = pct(sc.done, sc.total);
-      const miss = stageItems(st).filter((it) => !isDone(s, f.id, st.id, it.id));
-      return `<div style="display:flex;flex-direction:column;gap:6px"><div class="row"><span class="grow">${esc(st.name)}</span>${scoreHTML(sc)}</div>${bar(sp)}
-        ${miss.length && miss.length < sc.total ? `<div class="missing">${st.style === 'boxes' ? `<span>ناقصها ${miss.length} ${miss.length > 10 ? 'بطاقة' : 'بطاقات'}</span>` : miss.map((it) => `<span>${esc(groupOf(st, it.id))}${esc(it.name)}</span>`).join('')}</div>` : ''}
-        ${miss.length === sc.total ? '<div class="muted">بعدها ما بلّشت</div>' : ''}</div>`;
-    }).join('');
-    return `<div class="panel ftheme-panel" style="${themeVars(f)}"><div class="row"><h3 class="grow"><span class="dot"></span>ملف ${esc(f.name)}</h3><span class="score ${pctClass(fp)}" style="font-size:20px">${fp}%</span></div>${stagesHTML}${notesHTML(s, f)}</div>`;
-  }).join('');
-  return header(s.name, `${yearHTML()}${s.axis ? ' · محور: ' + esc(s.axis) : ''}`, `<div class="row">${back}<div class="grow"></div></div>` + stats) +
+  const cards = files().map((f) => filePanelHTML(s, f, notesHTML(s, f))).join('');
+  const pdfBtn = `<button class="btn light" data-act="pdf" data-sid="${s.id}">تقرير PDF للطالبة</button>`;
+  return header(s.name, `${yearHTML()}${s.axis ? ' · محور: ' + esc(s.axis) : ''}`, `<div class="row">${back}<div class="grow"></div>${pdfBtn}</div>` + stats) +
     `<div class="content">
       <div class="panel"><h3>معلومات الطالبة</h3>
         <label class="muted" for="p-name">الاسم</label><input type="text" id="p-name" value="${esc(s.name)}">
@@ -607,6 +690,20 @@ function viewProfile() {
       ${gradeBreakdown(gr, G)}
       <div class="grid2">${cards}</div>
     </div>`;
+}
+
+// بطاقة ملف وحدة بصفحة الطالبة: كل مرحلة شو عاملة منها وشو ناقصها.
+// نفس البطاقة بتنستعمل بالـPDF (بلا مربّع الملاحظات).
+function filePanelHTML(s, f, extra = '') {
+  const fc = fileCount(s, f), fp = pct(fc.done, fc.total);
+  const stagesHTML = f.stages.map((st) => {
+    const sc = stageCount(s, f, st), sp = pct(sc.done, sc.total);
+    const miss = stageItems(st).filter((it) => !isDone(s, f.id, st.id, it.id));
+    return `<div style="display:flex;flex-direction:column;gap:6px"><div class="row"><span class="grow">${esc(st.name)}</span>${scoreHTML(sc)}</div>${bar(sp)}
+      ${miss.length && miss.length < sc.total ? `<div class="missing">${st.style === 'boxes' ? `<span>ناقصها ${miss.length} ${miss.length > 10 ? 'بطاقة' : 'بطاقات'}</span>` : miss.map((it) => `<span>${esc(groupOf(st, it.id))}${esc(it.name)}</span>`).join('')}</div>` : ''}
+      ${miss.length === sc.total ? '<div class="muted">بعدها ما بلّشت</div>' : ''}</div>`;
+  }).join('');
+  return `<div class="panel ftheme-panel" style="${themeVars(f)}"><div class="row"><h3 class="grow"><span class="dot"></span>ملف ${esc(f.name)}</h3><span class="score ${pctClass(fp)}" style="font-size:20px">${pcHTML(fp)}</span></div>${stagesHTML}${extra}</div>`;
 }
 
 // شرح العلامة لطالبة: نسبتها من أعلى طالبة بكل ملف × وزن الملف
@@ -787,6 +884,13 @@ document.addEventListener('click', async (e) => {
     case 'download': downloadBackup(); break;
     case 'drive': driveBackup(); break;
     case 'excel': exportExcel(); break;
+    case 'pdf': makeStudentPdf(d.sid); break;
+    case 'pdf-share':
+      if (pdfReady) navigator.share({ files: [pdfReady.file], title: pdfReady.name }).then(() => { $('#modal-root').innerHTML = ''; pdfReady = null; }).catch((err) => { if (err.name !== 'AbortError') toast('ما زبطت المشاركة، جرّبي "تحميل"'); });
+      break;
+    case 'pdf-download':
+      if (pdfReady) { downloadBlob(pdfReady.blob, pdfReady.name); $('#modal-root').innerHTML = ''; pdfReady = null; toast('انحفظ التقرير عالجهاز'); }
+      break;
     case 'history': showHistory(d.sid, d.f); break;
     case 'notemodal': showNoteModal(d.sid, d.f); break;
     case 'close-modal':

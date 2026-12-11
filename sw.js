@@ -1,5 +1,5 @@
 // يخلّي التطبيق يفتح بلا إنترنت
-const CACHE = 'ft-v5';
+const CACHE = 'ft-v6';
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'firebase-config.js', 'manifest.webmanifest', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {
@@ -26,8 +26,8 @@ self.addEventListener('fetch', (e) => {
     );
     return;
   }
-  // مكتبات Firebase والخطوط و Excel: من النسخة المحفوظة أولاً
-  if (/gstatic\.com|fonts\.googleapis\.com|cdn\.sheetjs\.com/.test(url.host)) {
+  // مكتبات Firebase والخطوط و Excel و PDF: من النسخة المحفوظة أولاً
+  if (/gstatic\.com|fonts\.googleapis\.com|cdn\.sheetjs\.com|cdn\.jsdelivr\.net/.test(url.host)) {
     e.respondWith(
       caches.match(req).then((hit) => hit || fetch(req).then((res) => {
         const copy = res.clone();
